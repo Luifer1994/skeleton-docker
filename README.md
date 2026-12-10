@@ -35,4 +35,7 @@ Trae el esqueleto: módulos, un `execute()` por service, login, permisos y la ca
 
 No trae producto: sedes, planes, mapas, facturación. Un módulo nuevo es una carpeta en `app/Http/Modules` y otra en `src/modules`, con su archivo de rutas.
 
-Reglas, las mismas de Blyfast: [docs/ARQUITECTURA_BACKEND.md](docs/ARQUITECTURA_BACKEND.md) y [docs/ARQUITECTURA_FRONTEND.md](docs/ARQUITECTURA_FRONTEND.md). En la app, PrimeVue solo entra por componentes `App*`.
+Reglas, las mismas de Blyfast: [docs/ARQUITECTURA_BACKEND.md](docs/ARQUITECTURA_BACKEND.md) y [docs/ARQUITECTURA_FRONTEND.md](docs/ARQUITECTURA_FRONTEND.md). Se comprueban solas:
+
+- App: `npm run lint:arch`. El dev server muestra el error en pantalla y el build falla.
+- API: `docker exec skeleton_api php vendor/bin/phpunit --testsuite=Architecture`.

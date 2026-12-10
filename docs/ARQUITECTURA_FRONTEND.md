@@ -1,125 +1,200 @@
 # Arquitectura frontend
 
-Reglas del esqueleto. Una vista nueva las cumple todas. La referencia es Blyfast y la misma forma se usa en Voypaesa: design system propio, lógica en composables, PrimeVue solo por dentro de los envoltorios.
+Reglas del esqueleto. La referencia es Blyfast, con la convención de imports de Voypaesa. Toda pantalla nueva las cumple.
 
-PrimeVue es la 4, la misma de Blyfast. La 5 muestra un aviso de licencia y no entra en el esqueleto.
+**No dependen de la buena voluntad.** El guardián de arquitectura (`scripts/architecture/`) las revisa:
 
-Comprueba el design system con `npm run lint:ui`. Falla si algún archivo fuera de `src/components/ui/` importa `primevue/*`. `src/main.js` registra el plugin, el tema y el servicio de toasts. El aviso en pantalla (`useNotify`) vive junto a `AppToast`, porque es el mismo servicio de PrimeVue. El resto de la app lo usa desde `@/composables/feedback`, sin importar `primevue`.
+- En `npm run dev`: al arrancar y cada vez que guardas un archivo. Si rompes una regla, Vite muestra el error encima de la app y en la consola.
+- En `npm run build`: el build falla.
+- A mano o en CI: `npm run lint:arch`.
 
-## 1. PrimeVue no se usa en vistas ni en módulos
+Cada mensaje dice el archivo, la línea y qué hacer. Si una regla no aplica a un caso nuevo, se cambia el guardián y esta guía en el mismo commit; no se esquiva.
 
-Ninguna vista, layout de feature, composable o componente de módulo importa `primevue/button`, `primevue/select` ni ningún otro widget.
+PrimeVue es la 4, la misma de Blyfast. La 5 muestra un aviso de licencia.
 
-El widget vive en un componente `App*`:
+## 1. Imports: siempre `@/` y siempre por el barrel
+
+**Toda carpeta con código tiene `index.js`, y ese `index.js` exporta todos los archivos de la carpeta.** De ahí se importa. Nunca se entra al archivo.
+
+```js
+// bien
+import { AppButton, AppTable } from '@/components/ui'
+import { useUserList } from '@/modules/users/composables'
+import { formatLongDate } from '@/lib/utils'
+
+// mal: ruta relativa
+import { AppButton } from '../../components/ui'
+// mal: entra al archivo saltándose el barrel
+import AppButton from '@/components/ui/buttons/AppButton.vue'
+import { useUsers } from '@/modules/users/composables/useUsers'
+```
+
+El barrel solo reexporta, también con `@/`:
+
+```js
+// componentes
+export { default as AppButton } from '@/components/ui/buttons/AppButton.vue'
+// js
+export * from '@/modules/users/composables/useUsers'
+```
+
+Tres excepciones, todas revisadas por el guardián:
+
+| Caso | Por qué |
+|---|---|
+| Un archivo importa a su **vecino de carpeta** por su ruta (`@/modules/auth/composables/useAuthMutations`) | Importar el barrel de tu propia carpeta crea un ciclo. El guardián lo prohíbe. |
+| `router/index.js` usa `() => import('@/…/views/XView.vue')` | Carga diferida: cada vista queda en su propio chunk. Solo vistas y shells. |
+| `main.js` importa `@/App.vue` y `@/assets/styles/main.css` | Punto de entrada. |
+
+`@/components/ui` es el barrel raíz del design system. En el arranque (`App.vue`, `main.js`) usa el de la categoría (`@/components/ui/feedback`) para no cargar todo el design system antes del login.
+
+## 2. PrimeVue solo dentro de `src/components/ui`
+
+Ninguna vista, layout, composable o módulo importa `primevue/*`. El widget vive en un componente `App*`:
 
 ```
-src/components/ui/inputs/AppSelect.vue   ← aquí sí: import Select from 'primevue/select'
-src/modules/users/views/UserFormView.vue ← aquí solo <AppSelect>
+src/components/ui/inputs/AppSelect.vue    ← import Select from 'primevue/select'
+src/modules/users/views/UserFormView.vue  ← <AppSelect>
 ```
 
-Nombre: `App` + el control, PascalCase. `AppSelect`, `AppInput`, `AppButton`, `AppCheckbox`, `AppTable`.
-
-Un control nuevo de PrimeVue se agrega como archivo nuevo en `src/components/ui/{categoria}/`, con esta receta:
+Receta de un `App*` nuevo:
 
 - `defineOptions({ inheritAttrs: false })`
-- reenviar `$attrs` al widget
-- reenviar los slots
-- poner ahí los defaults (tamaño, `fluid`, anti doble-click, máscara de contraseña)
+- reenviar `$attrs` y los slots al widget
+- poner ahí los defaults: `fluid`, tamaño, máscara de contraseña, anti doble clic
 
-La vista no conoce PrimeVue. Si hace falta un comportamiento que PrimeVue no trae, se agrega al `App*`, no se importa el widget al lado.
+Si la vista necesita algo que el widget no trae, se agrega al `App*`. `src/main.js` solo registra el plugin, el tema (`@/config/theme`) y el servicio de toasts.
 
-Categorías:
+Design system actual:
 
 ```
 ui/
-  buttons/     AppButton
-  inputs/      AppInput, AppPassword, AppSelect, AppSwitch, AppCheckbox
-  forms/       AppForm, AppFormField
-  data/        AppTable, AppPaginator
-  display/     AppCard, AppBadge
-  feedback/    AppToast
-  navigation/  AppNavLink
+  brand/       AppLogo
+  buttons/     AppButton (to= para navegar, anti doble clic), AppOptionCard
+  data/        AppTable (carga, vacío, error y tarjetas en celular), AppPaginator
+  display/     AppAvatar, AppBadge, AppCard, AppEmpty, AppPageHeader, AppSkeleton, AppStatCard
+  feedback/    AppToast, useNotify
+  forms/       AppForm (barra de acciones fija), AppFormField, AppFormSection
+  inputs/      AppCheckbox, AppInput (icon=), AppPassword, AppSearch, AppSelect, AppSwitch
+  navigation/  AppActionTile, AppNavLink
 ```
 
-`AppButton` bloquea el segundo clic mientras la acción no termina (`lock`). Un `type="submit"` sin `@click` no se bloquea, para no cancelar el envío del formulario.
+El design system no conoce módulos: no importa nada de `@/modules`.
 
-## 2. Cero lógica en la vista
+## 3. Cero lógica en vistas y layouts
 
-La vista declara el composable y pinta `App*`. No hay `watch`, no hay `if` de negocio, no hay armado de payload, no hay llamadas HTTP.
+Una vista declara su composable y arma la pantalla con `App*`. **No importa `vue`, `vue-router`, `pinia`, TanStack Query, Axios, Zod, repositories, stores ni `@/plugins`.** El guardián rechaza cualquiera de esos imports en `views/`, `layout/` y `modules/*/components/`.
 
 ```vue
 <script setup>
-import AppButton from '@/components/ui/buttons/AppButton.vue'
-import AppForm from '@/components/ui/forms/AppForm.vue'
+import { AppButton, AppForm, AppFormField, AppInput } from '@/components/ui'
 import { useUserForm } from '@/modules/users/composables'
 
-const { name, error, saving, save } = useUserForm()
+const { name, error, saving, save, cancel } = useUserForm()
 </script>
 
 <template>
   <AppForm @submit="save">
-    <AppInput v-model="name" />
-    <small>{{ error('name') }}</small>
-    <AppButton type="submit" label="Guardar" :loading="saving" />
+    <AppFormField label="Nombre" :error="error('name')">
+      <AppInput v-model="name" />
+    </AppFormField>
+    <template #actions>
+      <AppButton label="Cancelar" text @click="cancel" />
+      <AppButton type="submit" label="Guardar" :loading="saving" />
+    </template>
   </AppForm>
 </template>
 ```
 
-Lo que parece lógica de pantalla (paso de login, página anterior, permiso para mostrar "Nuevo", armar el body del update) vive en el composable del módulo.
+Lo que parece "de pantalla" también va en el composable: el paso del login, el título según crear o editar, la etiqueta "3 usuarios", la fila ya armada para la tabla (`roleName`, `status`, `editTo`), si se ve el botón "Nuevo" (`canCreate`) y la búsqueda con espera (`search`). `RouterLink` es global; navegar con `AppButton :to` tampoco necesita el router.
 
-## 3. Carpetas
+Los textos fijos (título de la página, descripción) sí pueden quedar en la plantilla.
+
+## 4. Carpetas
 
 ```
 src/
-  components/ui/          design system, sin dominio
-  composables/            helpers de UI transversales (tema, shell, errores)
-  lib/                    http, query, zod, fechas, native
+  assets/styles/main.css   tokens (colores, radios, sombras) y base
+  components/ui/           design system, sin dominio
+  composables/             transversales: api (errores y éxito), feedback, navigation, ui (tema)
+  config/                  menú, TanStack Query, tema de PrimeVue
+  layout/
+    composables/           useAppShell: estado del menú y la barra
+    nav/                   AppSidebar, AppTopbar, AppBottomNav
+    shells/                AppLayout, AuthLayout
+  lib/                     http, native, query, storage, utils, validation
   modules/{feature}/
-    composables/          un archivo por caso de uso, barrel index.js
-    repositories/         funciones HTTP, sin lógica de pantalla
-    validations/          esquemas Zod
-    views/                páginas, una por ruta
-    router/index.js       array de rutas
-    store/                solo estado de cliente (sesión)
+    composables/           un archivo por caso de uso
+    repositories/          funciones HTTP
+    validations/           esquemas Zod
+    views/                 una vista por ruta
+    router/index.js        array de rutas del módulo
+    store/                 solo estado de cliente (sesión)
+  plugins/                 permisos
+  router/                  router raíz y guardas
+  views/                   páginas transversales (404)
 ```
 
-Imports con `@/`. Cada carpeta pública tiene `index.js` que reexporta.
+Nombres, también revisados por el guardián:
 
-## 4. Composables
+| Artefacto | Nombre |
+|---|---|
+| Componente del design system | `App{Nombre}.vue` |
+| Navegación del layout | `App{Nombre}.vue` |
+| Shell | `{Nombre}Layout.vue` |
+| Vista | `{Entidad}{Acción}View.vue` |
+| Composable | `use{Verbo}{Sustantivo}.js` |
+| Repository | `{entidad}Repository.js` |
+| Validación | `{entidad}Validation.js` |
+| Store | `{nombre}Store.js` |
+| Ruta | `{recurso}-{accion}` (`users-create`) |
 
-Un composable, una acción. Nombre `use{Verbo}{Sustantivo}`.
+## 5. Composables
 
-- Lista: `useGetAllUsers` es dueño de `filters` (`page`, `limit`, `search`), resetea la página al buscar y devuelve `users`, no `data`.
-- La vista de lista usa `useUserList`, que suma columnas, permisos y anterior/siguiente.
-- Mutación: devuelve `{ create, isPending, errors }`. Al tener éxito invalida la lista y vuelve al listado. El error 422 entra al formulario; el mensaje de éxito sale por el toast.
-- El composable llama al repository. Nunca a Axios.
+Un composable, una preocupación. Llama al repository, nunca a Axios ni a `@/lib/http` (el guardián lo revisa).
 
-Clave de TanStack Query: `['users', filtros]` para listas y `['users', 'detail', id]` para el detalle. `createQueryKeys` ya arma esa forma.
+- Lista: `useGetAllUsers` es dueño de `filters` y de `search`, que espera 300 ms antes de pedir. La vista usa `useUserList`, que suma columnas, filas armadas, total, estado vacío y permisos.
+- Detalle: `useGetUserById(id)`.
+- Conteo: `useCountUsers(enabled)` para tarjetas del inicio.
+- Mutación: devuelve `{ create | update, isPending, errors }`. Limpia errores al empezar, invalida `userKeys.all`, muestra el mensaje del API y vuelve al listado.
+- Formulario: `useUserForm` junta detalle, opciones, Zod, errores del API y `save`/`cancel`.
 
-## 5. Repositories y validación
+Claves de TanStack Query con `createQueryKeys('users')`: `['users', 'list', filtros]` y `['users', 'detail', id]`.
 
-Repository: funciones planas. `getAllUsers`, `createUser`. Las lecturas pasan por `dataOf` (solo `data`). Las mutaciones devuelven el sobre entero para leer `message`.
+## 6. Repositories y validación
 
-Validación: Zod en `validations/`. `useZodForm(schema, initial)` en el composable. La vista solo recibe el error ya resuelto.
+Repository: funciones planas (`getAllUsers`, `createUser`). Las lecturas devuelven solo `data` (`dataOf`); las mutaciones devuelven el sobre para leer `message`. No importa `vue`, el router, Pinia ni TanStack Query.
 
-## 6. Rutas y permisos
+Validación: Zod en `validations/`, usado por `useZodForm` dentro del composable. Un select vacío llega como `null`: usa `z.number()`, no `z.coerce.number()`, que lo convierte en `0` y lo da por válido.
 
-Cada módulo exporta su array de rutas. El router raíz los concatena.
+## 7. Rutas y permisos
 
-Meta usada: `title`, `permission`, `requiresAuth`, `guestOnly`, `back`.
+Cada módulo exporta su array de rutas. El router raíz los une y agrega la 404.
 
-El permiso de la ruta, el del menú y el del backend son el mismo string (`users-list`). Ocultar un botón no reemplaza la validación del API.
+Meta: `title` (también en la ruta padre, para la miga de pan), `permission`, `requiresAuth`, `guestOnly`, `back`.
 
-## 7. Estado
+Sin sesión, la guarda manda a `/login?redirect=…`, y tras entrar se vuelve ahí. Sin permiso, al inicio. El permiso de la ruta, el del menú y el del backend son el mismo string (`users-list`). Ocultar un botón no reemplaza la validación del API.
+
+## 8. Estado
 
 - Servidor: TanStack Query.
-- Cliente: Pinia, solo sesión y tema. Store en función, `useAuthStore`, persistido.
+- Cliente: Pinia, solo sesión. El tema vive en `useTheme` con `localStorage`.
 
-## 8. Checklist de una pantalla nueva
+## 9. Diseño
 
-1. Repository con la llamada HTTP.
-2. Composable de la acción. La vista no calcula nada.
+- Colores, radios, sombras y anchos son variables de `main.css` (`--brand`, `--surface`, `--r-lg`…). Un componente no escribe colores sueltos.
+- Modo claro y oscuro con la clase `.dark`. El tema de PrimeVue (`@/config/theme`) usa la misma paleta.
+- Fuente Inter incluida en el bundle, sin pedirla a internet (sirve dentro de la app nativa).
+- Cada `App*` trae sus estilos con `scoped`. Las vistas casi no tienen CSS.
+- Menos de 900 px: barra inferior. Desde 900 px: barra lateral. Las tablas pasan a tarjetas en celular.
+- Safe area con `--safe-top` y `--safe-bottom`.
+
+## 10. Checklist de una pantalla nueva
+
+1. Repository con la llamada HTTP y su línea en el `index.js`.
+2. Composable de la acción, exportado en `composables/index.js`. La vista no calcula nada.
 3. Esquema Zod si hay formulario.
-4. Vista que solo usa `App*`.
-5. Ruta con `permission` igual al del backend.
-6. `npm run lint:ui` en verde.
+4. Vista con solo `App*` y el composable, exportada en `views/index.js`.
+5. Ruta con `title` y el mismo `permission` del backend.
+6. Si falta un control, se crea el `App*` con su línea en el barrel.
+7. `npm run lint:arch` en verde.

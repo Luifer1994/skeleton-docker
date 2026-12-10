@@ -1,0 +1,71 @@
+services:
+  db:
+    container_name: ${APP_NAME}_db
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./db:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT}:5432"
+    networks:
+      net:
+        aliases:
+          - ${APP_NAME}_db
+
+  api:
+    container_name: ${APP_NAME}_api
+    build:
+      context: docker-compose/php
+      dockerfile: Dockerfile
+    restart: on-failure
+    environment:
+      DB_CONNECTION: pgsql
+      DB_HOST: ${APP_NAME}_db
+      DB_PORT: 5432
+      DB_DATABASE: ${DB_DATABASE}
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./${DIR_API}:/var/www/html
+    depends_on:
+      - db
+    networks:
+      net:
+        aliases:
+          - ${APP_NAME}_api
+
+  nginx:
+    container_name: ${APP_NAME}_nginx
+    image: nginx:stable-alpine
+    ports:
+      - "${HTTP_PORT}:80"
+    volumes:
+      - ./${DIR_API}:/var/www/html
+      - ./docker-compose/nginx/conf.d:/etc/nginx/conf.d/
+    depends_on:
+      - api
+    networks:
+      net:
+
+  app:
+    container_name: ${APP_NAME}_app
+    image: node:22-alpine
+    working_dir: /var/www/html/app
+    ports:
+      - "3002:3002"
+    volumes:
+      - ./${DIR_APP}:/var/www/html/app
+    command: sh -c "[ -d node_modules ] || npm install --no-audit --no-fund; npm run dev -- --host 0.0.0.0 --port 3002"
+    environment:
+      VITE_API_PROXY_TARGET: http://${APP_NAME}_nginx:80
+    depends_on:
+      - nginx
+    networks:
+      net:
+
+networks:
+  net:
+    driver: bridge

@@ -1,0 +1,7 @@
+skeleton-api/
+skeleton-app/
+db/
+.env
+
+skeleton-api
+skeleton-app

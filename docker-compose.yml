@@ -58,7 +58,9 @@ services:
       - "3002:3002"
     volumes:
       - ./${DIR_APP}:/var/www/html/app
-    command: sh -c "[ -d node_modules ] || npm install --no-audit --no-fund; npm run dev -- --host 0.0.0.0 --port 3002"
+      # node_modules del Mac no sirven dentro de Alpine (rolldown nativo).
+      - app_node_modules:/var/www/html/app/node_modules
+    command: sh -c "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 3002"
     environment:
       VITE_API_PROXY_TARGET: http://${APP_NAME}_nginx:80
     depends_on:
@@ -69,3 +71,6 @@ services:
 networks:
   net:
     driver: bridge
+
+volumes:
+  app_node_modules:

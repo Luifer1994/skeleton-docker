@@ -34,3 +34,5 @@ No hay registro público. Otro negocio: `php artisan tenant:create "Nombre" corr
 Trae el esqueleto: módulos, un `execute()` por service, login, permisos y la capa móvil (safe area, splash, status bar, botón atrás, archivos, live update apagado hasta poner `VITE_CAPAWESOME_APP_ID`).
 
 No trae producto: sedes, planes, mapas, facturación. Un módulo nuevo es una carpeta en `app/Http/Modules` y otra en `src/modules`, con su archivo de rutas.
+
+Reglas, las mismas de Blyfast: [docs/ARQUITECTURA_BACKEND.md](docs/ARQUITECTURA_BACKEND.md) y [docs/ARQUITECTURA_FRONTEND.md](docs/ARQUITECTURA_FRONTEND.md). En la app, PrimeVue solo entra por componentes `App*`.
